@@ -6,7 +6,7 @@ from blog_generator.models import BlogPost
 
 @admin.register(BlogPost)
 class BlogPostadmin(admin.ModelAdmin):
-    readonly_fields = [field.name for field in BlogPost._meta.fields]
+    readonly_fields = tuple(field.name for field in BlogPost._meta.fields)
     list_display = ("title", "user", "created_at")
 
     def has_add_permission(self, request):
