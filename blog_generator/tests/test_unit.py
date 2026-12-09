@@ -80,9 +80,11 @@ class ValidateYoutubeUrlTests(TestCase):
                 self.assertEqual(validate_youtube_url(url), canonical)
 
     def test_rejects_invalid_and_unsupported_urls(self):
+        for non_string in [None, 123]:
+            with self.subTest(url=non_string), self.assertRaises(TypeError):
+                validate_youtube_url(non_string)
+
         invalid_urls = [
-            None,
-            123,
             "",
             "   ",
             "not-a-url",
@@ -106,16 +108,17 @@ class ValidateYoutubeUrlTests(TestCase):
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ&pad=" + ("a" * 500),
         ]
         for url in invalid_urls:
-            with self.subTest(url=url):
-                with self.assertRaises(ValueError):
-                    validate_youtube_url(url)
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate_youtube_url(url)
 
 
 class GetGeminiClientTests(TestCase):
     def test_missing_api_key_raises_value_error(self):
-        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}, clear=False):
-            with self.assertRaises(ValueError):
-                get_gemini_client()
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": ""}, clear=False),
+            self.assertRaises(ValueError),
+        ):
+            get_gemini_client()
 
     @patch("blog_generator.views.genai.Client")
     def test_valid_api_key_configures_client_with_timeout(self, mock_client_cls):
@@ -173,32 +176,32 @@ class YtTitleTests(TestCase):
 
 class DownloadAudioTests(TestCase):
     def test_download_audio_creates_isolated_temp_dir_and_cleans_on_failure(self):
-        with tempfile.TemporaryDirectory() as media_root:
-            with override_settings(MEDIA_ROOT=media_root):
-                with patch("blog_generator.views.YoutubeDL") as mock_ydl_cls:
-                    mock_ydl = mock_ydl_cls.return_value.__enter__.return_value
-                    mock_ydl.extract_info.return_value = {"id": "dQw4w9WgXcQ"}
-                    mock_ydl.prepare_filename.side_effect = lambda info: os.path.join(
-                        mock_ydl_cls.call_args.args[0]["outtmpl"].replace(
-                            "%(ext)s", "webm"
-                        )
-                    )
+        with (
+            tempfile.TemporaryDirectory() as media_root,
+            override_settings(MEDIA_ROOT=media_root),
+        ):
+            with patch("blog_generator.views.YoutubeDL") as mock_ydl_cls:
+                mock_ydl = mock_ydl_cls.return_value.__enter__.return_value
+                mock_ydl.extract_info.return_value = {"id": "dQw4w9WgXcQ"}
+                mock_ydl.prepare_filename.side_effect = lambda info: os.path.join(
+                    mock_ydl_cls.call_args.args[0]["outtmpl"].replace("%(ext)s", "webm")
+                )
 
-                    mp3_path = download_audio("https://youtu.be/dQw4w9WgXcQ")
-                    self.assertIsNotNone(mp3_path)
-                    self.assertTrue(mp3_path.endswith(".mp3"))
-                    self.assertTrue(
-                        os.path.abspath(mp3_path).startswith(
-                            os.path.abspath(media_root) + os.sep
-                        )
+                mp3_path = download_audio("https://youtu.be/dQw4w9WgXcQ")
+                self.assertIsNotNone(mp3_path)
+                self.assertTrue(mp3_path.endswith(".mp3"))
+                self.assertTrue(
+                    os.path.abspath(mp3_path).startswith(
+                        os.path.abspath(media_root) + os.sep
                     )
+                )
 
-                with patch("blog_generator.views.YoutubeDL") as mock_ydl_cls:
-                    mock_ydl = mock_ydl_cls.return_value.__enter__.return_value
-                    mock_ydl.extract_info.side_effect = RuntimeError("download failed")
-                    before_dirs = set(os.listdir(media_root))
-                    self.assertIsNone(download_audio("https://youtu.be/dQw4w9WgXcQ"))
-                    self.assertEqual(set(os.listdir(media_root)), before_dirs)
+            with patch("blog_generator.views.YoutubeDL") as mock_ydl_cls:
+                mock_ydl = mock_ydl_cls.return_value.__enter__.return_value
+                mock_ydl.extract_info.side_effect = RuntimeError("download failed")
+                before_dirs = set(os.listdir(media_root))
+                self.assertIsNone(download_audio("https://youtu.be/dQw4w9WgXcQ"))
+                self.assertEqual(set(os.listdir(media_root)), before_dirs)
 
     @patch("blog_generator.views.YoutubeDL")
     def test_download_audio_rejects_invalid_url_before_ytdlp(self, mock_ydl_cls):
