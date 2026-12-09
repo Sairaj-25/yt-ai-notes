@@ -47,7 +47,10 @@
                 <div class="flex items-center space-x-4">
                     {% if user.is_authenticated %}
                         <span class="text-sm text-slate-600 hidden sm:inline-block">Welcome, <span class="font-semibold text-slate-900">{{ user.username }}</span></span>
-                        <a href="{% url 'logout' %}" class="text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors">Log out</a>
+                        <form method="post" action="{% url 'logout' %}" class="inline">
+                            {% csrf_token %}
+                            <button type="submit" class="text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors">Log out</button>
+                        </form>
                     {% else %}
                         <a href="{% url 'login' %}" class="text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors">Log in</a>
                         <a href="{% url 'signup' %}" class="text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 px-4 py-2 rounded-full shadow-sm transition-all hover:shadow-md">Sign up</a>
@@ -112,6 +115,96 @@
     </footer>
 
     <script>
+        function isSafeUrl(urlValue) {
+            if (!urlValue) return false;
+            const cleaned = urlValue.replace(/[\u0000-\u001F\u007F\s]+/g, '').trim();
+            if (!cleaned) return false;
+            if (cleaned.startsWith('#') || (cleaned.startsWith('/') && !cleaned.startsWith('//'))) {
+                return true;
+            }
+            try {
+                const parsed = new URL(cleaned, window.location.origin);
+                return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function sanitizeHtml(dirtyHtml) {
+            const allowedTags = new Set([
+                'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+                'P', 'BR', 'HR', 'UL', 'OL', 'LI',
+                'BLOCKQUOTE', 'PRE', 'CODE', 'STRONG', 'B',
+                'EM', 'I', 'DEL', 'S', 'A', 'TABLE',
+                'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'IMG'
+            ]);
+            const dropSubtreeTags = new Set([
+                'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED',
+                'SVG', 'MATH', 'FORM', 'INPUT', 'TEXTAREA',
+                'BUTTON', 'SELECT', 'OPTION', 'LINK', 'META',
+                'BASE', 'NOSCRIPT', 'TEMPLATE'
+            ]);
+
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(dirtyHtml, 'text/html');
+
+            function cleanNode(node) {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    return document.createTextNode(node.textContent);
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) {
+                    return null;
+                }
+
+                const tagName = node.tagName.toUpperCase();
+                if (dropSubtreeTags.has(tagName)) {
+                    return null;
+                }
+
+                if (!allowedTags.has(tagName)) {
+                    const fragment = document.createDocumentFragment();
+                    Array.from(node.childNodes).forEach((child) => {
+                        const cleanedChild = cleanNode(child);
+                        if (cleanedChild) fragment.appendChild(cleanedChild);
+                    });
+                    return fragment;
+                }
+
+                const cleanEl = document.createElement(tagName.toLowerCase());
+                if (tagName === 'A') {
+                    const href = node.getAttribute('href');
+                    if (isSafeUrl(href)) {
+                        cleanEl.setAttribute('href', href.trim());
+                        cleanEl.setAttribute('rel', 'noopener noreferrer');
+                    }
+                    const title = node.getAttribute('title');
+                    if (title) cleanEl.setAttribute('title', title);
+                } else if (tagName === 'IMG') {
+                    const src = node.getAttribute('src');
+                    if (isSafeUrl(src)) {
+                        cleanEl.setAttribute('src', src.trim());
+                    }
+                    const alt = node.getAttribute('alt');
+                    if (alt) cleanEl.setAttribute('alt', alt);
+                    const title = node.getAttribute('title');
+                    if (title) cleanEl.setAttribute('title', title);
+                }
+
+                Array.from(node.childNodes).forEach((child) => {
+                    const cleanedChild = cleanNode(child);
+                    if (cleanedChild) cleanEl.appendChild(cleanedChild);
+                });
+                return cleanEl;
+            }
+
+            const container = document.createElement('div');
+            Array.from(doc.body.childNodes).forEach((child) => {
+                const cleanedChild = cleanNode(child);
+                if (cleanedChild) container.appendChild(cleanedChild);
+            });
+            return container.innerHTML;
+        }
+
         document.body.addEventListener('htmx:afterSwap', function(evt) {
             if (evt.detail.target.id === 'resultContainer') {
                 // Find the hidden raw markdown text injected by Django
@@ -120,8 +213,13 @@
                 const resultCard = document.getElementById('resultCard');
 
                 if (rawMarkdownEl && contentDiv) {
-                    // Convert Markdown to HTML
-                    contentDiv.innerHTML = marked.parse(rawMarkdownEl.textContent);
+                    // Convert Markdown to sanitized HTML
+                    const rawText = rawMarkdownEl.textContent || '';
+                    if (typeof marked !== 'undefined' && typeof marked.parse === 'function') {
+                        contentDiv.innerHTML = sanitizeHtml(marked.parse(rawText));
+                    } else {
+                        contentDiv.textContent = rawText;
+                    }
                     
                     // Smooth Fade-in
                     setTimeout(() => {
@@ -150,9 +248,15 @@
             }
         });
 
-        // Optional: Error handling for HTMX
+        // Error handling for HTMX
         document.body.addEventListener('htmx:responseError', function(evt) {
-            alert("An error occurred: " + evt.detail.xhr.responseText);
+            const resultContainer = document.getElementById('resultContainer');
+            if (resultContainer) {
+                const msg = document.createElement('p');
+                msg.className = 'text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-4';
+                msg.textContent = 'Request failed with status ' + evt.detail.xhr.status + '. Please try again.';
+                resultContainer.replaceChildren(msg);
+            }
         });
     </script>
 </body>
