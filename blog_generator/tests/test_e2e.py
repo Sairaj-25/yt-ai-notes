@@ -26,7 +26,11 @@ class EndToEndUserJourneyTests(LiveServerTestCase):
         session = requests.Session()
         with (
             tempfile.TemporaryDirectory() as media_root,
-            override_settings(MEDIA_ROOT=media_root),
+            override_settings(
+                MEDIA_ROOT=media_root,
+                SESSION_COOKIE_SECURE=False,
+                CSRF_COOKIE_SECURE=False,
+            ),
             patch.dict(
                 os.environ,
                 {
